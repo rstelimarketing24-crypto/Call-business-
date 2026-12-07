@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b7a4b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>JAJALI Business</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1b1f24;--mu:#6b7280;--br:#e2e5ea;--pr:#0b7a4b;--rd:#c62828}
+@media(prefers-color-scheme:dark){:root{--bg:#111418;--card:#1b2026;--tx:#e8eaed;--mu:#9aa3ad;--br:#2d343c;--pr:#2fb375;--rd:#ef5350}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.w{max-width:640px;margin:0 auto;padding:12px}
+.c{background:var(--card);border:1px solid var(--br);border-radius:12px;padding:12px;margin-bottom:10px}
+input,select,textarea,button{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--br);border-radius:8px;padding:9px;width:100%;margin:4px 0}
+button{width:auto;cursor:pointer;background:var(--pr);color:#fff;border:0;padding:9px 14px}
+button.g{background:var(--bg);color:var(--tx);border:1px solid var(--br)}
+button.r{background:var(--rd)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1}.row>button{flex:0}
+h3{margin:0 0 4px}.mu{color:var(--mu);font-size:13px}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:8px 0}
+.t{display:flex;gap:6px;margin-bottom:10px}.t button{flex:1}
+a.apk{display:block;text-align:center;text-decoration:none;background:var(--pr);color:#fff;border-radius:8px;padding:11px 14px;margin:8px 0;font-weight:600}
+#msg{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));background:#222;color:#fff;border-radius:10px;padding:10px;text-align:center;display:none}
+</style>
+</head>
+<body>
+<div class="w" id="app"></div>
+<div id="msg"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={}; try{S=JSON.parse(localStorage.getItem('s')||'{}')}catch(e){}
+const save=()=>{try{localStorage.setItem('s',JSON.stringify(S))}catch(e){}};
+let tab='c',custs=[],staff=[],PERM=[],PALL={default:[],staff:{}},OPENP='';
+const isAdm=()=>location.hash==='#admin';
+function toast(t){const m=$('#msg');m.textContent=t;m.style.display='block';setTimeout(()=>m.style.display='none',2500)}
+let quiet=false,dirty=false;
+// APK ka link yahan badlein (apni APK file ka URL ya file ka naam)
+const APK_URL='jajali.apk';
+const apkBtn=()=>window.Native?'':`<a class="apk" href="${APK_URL}" download>&#11015; Android APK Download karein</a>`;
+const DEFAULT_API='https://script.google.com/macros/s/AKfycbxSrbVC5nONLVcSLugthCPYglkEW92Uw6_uNkDgYSh0tb2J3oyFpERxXDpqbDv_04Y9Qw/exec';
+S.api=DEFAULT_API;
+async function api(path,method='GET',body){
+  try{
+    // Apps Script Web App: text/plain body CORS preflight se bachata hai.
+    // CapacitorHttp enabled hone par Android app mein request native network se jayegi.
+    const r=await fetch(S.api,{
+      method:'POST',
+      headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({path,method,body,token:S.token||''}),
+      redirect:'follow'
+    });
+    const raw=await r.text();
+    let d;
+    try{d=JSON.parse(raw)}catch(parseError){
+      throw new Error('Server se JSON response nahi mila. Apps Script deployment access Anyone hona chahiye.');
+    }
+    if(!r.ok)throw new Error('Server error: '+r.status);
+    if(d.status===401&&S.token){S.token='';save();login('Dobara login karein');throw new Error('Session expire ho gaya. Dobara login karein.');}
+    if(d.error)throw new Error(typeof d.error==='string'?d.error:JSON.stringify(d.error));
+    return d.data;
+  }catch(e){
+    if(e&&!quiet)toast(e.message||String(e)||'Network error');
+    throw e;
+  }
+}
+function login(note){
+  $('#app').innerHTML=`<div class="c"><h3>${isAdm()?'Admin Login':'Staff Login'}</h3><div class="mu">JAJALI Business ${esc(note||'')}</div>
+  <div class="row" style="margin:6px 0"><button style="flex:1" class="${isAdm()?'g':''}" onclick="setPanel('')">Staff</button><button style="flex:1" class="${isAdm()?'':'g'}" onclick="setPanel('#admin')">Admin</button></div>
+  <input id="i" placeholder="Staff ID" autocapitalize="off">
+  <input id="p" type="password" placeholder="Password">
+  <button onclick="doLogin()">Login</button>${apkBtn()}</div>`;
+}
+function setPanel(h){location.hash=h}
+async function doLogin(){
+  S.api=DEFAULT_API;
+  try{const d=await api('/login','POST',{id:$('#i').value.trim(),password:$('#p').value,panel:isAdm()?'admin':'staff'});
+    S.token=d.token;S.id=d.id;S.name=d.name;S.role=d.role;save();home()}catch(e){}
+}
+function logout(){S.token='';save();login()}
+async function home(){
+  const adm=S.role==='admin';
+  $('#app').innerHTML=`<div class="bar"><div><b>${esc(S.name)}</b><div class="mu">${esc(S.role)}</div></div><div class="row" style="flex:0"><button class="g" onclick="refresh(1)">&#8635;</button><button class="g" onclick="logout()">Logout</button></div></div>
+  <div class="t">${[['p','Phone'],['c','Customers'],...(adm?[['h','Recents'],['s','Staff'],['l','Lookup']]:[])].map(([k,n])=>`<button class="${tab===k?'':'g'}" style="padding:9px 2px;font-size:13px" onclick="dcust=null;tab='${k}';home()">${n}</button>`).join('')}</div>
+  ${apkBtn()}<div id="list"></div>`;
+  try{
+    if(tab==='s'&&adm){staff=await api('/staff');PALL=await api('/permissions/all');drawStaff()}
+    else if(tab==='p'){await loadCusts();drawPhone()}
+    else if(tab==='l'&&adm){drawLookup()}
+    else if(tab==='h'){drawHist(await api('/history'))}
+    else{await loadCusts();drawCusts()}
+  }catch(e){}
+}
+const CF=[['country','Country'],['state','State'],['district','District'],['address','Address'],['pincode','Pincode'],['post','Post'],['problem','Problem'],['product','Product'],['amount','Amount (Rs)'],['other','Other']];
+const OST=['','New','Confirmed','Packed','Shipped','Delivered','Cancelled','Returned'];
+const optS=(arr,v)=>arr.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('');
+const L10=v=>String(v||'').replace(/\D/g,'').slice(-10);
+let dnum='',BL=[];
+function syncNative(){if(!window.Native||!Native.syncCallerDb)return;const m={};custs.forEach(c=>{const p=L10(c.phone);if(p)m[p]=c.name||c.id});try{Native.syncCallerDb(JSON.stringify({names:m,blocked:BL.map(b=>L10(b.number))}))}catch(e){}}
+async function loadBL(){const q=quiet;quiet=true;try{BL=await api('/blocked')}catch(e){BL=[]}quiet=q;syncNative()}
+async function loadCusts(){const r=await Promise.all([api('/customers'),api('/permissions')]);custs=r[0];PERM=r[1];syncNative();if(S.role==='admin')loadBL()}
+function padHtml(){const k=['1','2','3','4','5','6','7','8','9','*','0','#'];
+return `<div class="c"><div id="dn" style="font-size:24px;text-align:center;min-height:32px">${esc(dnum)||'&nbsp;'}</div><div id="dm" class="mu" style="text-align:center;min-height:20px"></div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0">${k.map(x=>`<button class="g" style="padding:14px;font-size:20px" onclick="dk('${x}')">${x}</button>`).join('')}</div>
+<div class="row"><button class="g" onclick="dk('del')">&#9003;</button><button onclick="padCall()">&#128222; Call</button><button class="g" onclick="location.href='sms:'+dnum">SMS</button></div></div><div id="dl"></div>`}
+function dk(x){dnum=x==='del'?dnum.slice(0,-1):dnum+x;$('#dn').textContent=dnum;dmatch()}
+function dmatch(){const e=$('#dm');if(!e)return;const p=L10(dnum);let t='';if(p.length>=10){const c=custs.find(c=>L10(c.phone)===p),b=BL.find(b=>L10(b.number)===p);t=(c?'\u2714 '+c.name:'Unknown number')+(b?'  \u26A0 SPAM: '+b.reason:'')}e.textContent=t}
+function padCall(){if(!dnum)return toast('Number daalein');const p=L10(dnum);if(BL.some(b=>L10(b.number)===p)&&!confirm('Ye number SPAM list mein hai. Phir bhi call karein?'))return;dialTel(dnum)}
+async function spamNum(n){const r=prompt('Spam reason','spam');if(r===null)return;try{await api('/blocked','POST',{number:n,reason:r});await loadBL();toast('Spam list mein add');drawPhone()}catch(e){}}
+function devLog(){if(!window.Native||!Native.callLog||!$('#dl'))return;let l=[];try{l=JSON.parse(Native.callLog(40))}catch(e){}
+const ic={1:'\u2199 Incoming',2:'\u2197 Outgoing',3:'\u2716 Missed',5:'\u26D4 Rejected'};
+$('#dl').innerHTML=`<div class="c"><b>Phone recents</b>${l.map(x=>{const p=L10(x.n),c=custs.find(c=>L10(c.phone)===p),b=BL.some(b=>L10(b.number)===p);
+return `<div class="row" style="margin:6px 0"><div><b>${esc(c?c.name:(x.name||x.n||'Unknown'))}</b>${b?' <span style="color:var(--rd)">SPAM</span>':''}<div class="mu">${ic[x.type]||''} | ${esc(new Date(x.t).toLocaleString('en-IN'))}${x.d?' | '+x.d+'s':''}</div></div><button class="g" onclick="dnum='${esc(x.n)}';drawPhone();scrollTo(0,0)">&#128222;</button>${b?'':`<button class="g" onclick="spamNum('${esc(x.n)}')">&#128683;</button>`}</div>`}).join('')||'<div class="mu">Call log nahi mila (permission check karein)</div>'}</div>`}
+function drawCusts(){
+  const adm=S.role==='admin';
+  const add=adm?`<div class="c"><b>Naya customer</b><input id="an" placeholder="Naam"><input id="ap" placeholder="Phone" inputmode="tel">${CF.map(([k,l])=>`<input id="a_${k}" placeholder="${l}"${k==='pincode'||k==='amount'?' inputmode="numeric"':''}>`).join('')}<select id="a_order_status">${optS(OST,'')}</select><input id="aa" placeholder="Assigned staff ID"><button onclick="addCust()">Add</button><div class="mu">Order ID apne aap ban jayegi</div></div><div class="c"><b>Data upload (koi bhi file)</b><div class="mu">Excel, CSV, TXT, JSON, VCF (contacts). Naam / Phone / Staff ID aur baaki details (state, district, pincode, product, amount...) apne aap pehchane jayenge, number sahi hoke save honge, duplicate hat jayenge.</div><input id="uf" type="file" accept="*/*" onchange="upFile(this)"><textarea id="ut" rows="3" placeholder="Ya yahan paste karein"></textarea><button class="g" onclick="stage(parseText($('#ut').value))">Paste kiya data check karein</button><div id="up" class="mu"></div></div>`:'';
+  $('#list').innerHTML=`<input placeholder="Search (naam / ID / order${adm?' / number':''})" oninput="fq(this.value)">`+add+(custs.map(c=>{
+    const id=esc(c.id);
+    const head=`<h3>${esc(c.name||c.id)}</h3><div class="mu">Order: ${esc(c.order_id)} | ID: ${id}${adm?' | '+esc(c.phone)+' | Staff: '+esc(c.assigned_to):''}</div>`;
+    const can=k=>adm||PERM.includes(k);
+    const ro=(l,v)=>v?`<div class="mu">${esc(l)}: <b>${esc(v)}</b></div>`:'';
+    const inp=(k,l,v)=>`<div class="mu">${l}</div><input data-f="${k}" value="${esc(v)}" placeholder="${l}"${k==='pincode'||k==='amount'?' inputmode="numeric"':''}>`;
+    const body=(adm?inp('name','Naam',c.name)+inp('phone','Phone',c.phone):(can('name')?inp('name','Naam',c.name):''))
+      +CF.map(([k,l])=>can(k)?inp(k,l,c[k]):ro(l,c[k])).join('')
+      +(adm?inp('assigned_to','Staff ID',c.assigned_to):'')
+      +(can('order_status')?`<div class="mu" style="margin-top:6px">Order status</div><select data-f="order_status" onchange="upd('${id}')">${optS(OST,c.order_status)}</select>`:ro('Order status',c.order_status))
+      +(can('status')?`<div class="mu">Status</div><select data-f="status" onchange="upd('${id}')">${optS(['','Interested','Not Interested','Follow-up','Closed'],c.status)}</select>`:ro('Status',c.status))
+      +(can('notes')?`<textarea data-f="notes" rows="2" placeholder="Notes">${esc(c.notes)}</textarea>`:ro('Notes',c.notes))
+      +(can('followup')?`<div class="mu">Follow-up</div><input data-f="followup" type="date" value="${esc(c.followup)}">`:ro('Follow-up',c.followup));
+    return `<div class="c" id="k${id}" data-q="${esc((c.name+' '+c.id+' '+c.order_id+' '+(adm?c.phone:'')).toLowerCase())}">${head}${body}
+    <div class="row">${adm||PERM.length?`<button onclick="upd('${id}')">Save</button>`:''}<button onclick="callC('${id}')">&#128222; Call</button></div></div>`}).join('')||'<div class="mu">Koi customer nahi</div>');
+}
+async function upd(id){
+  const f={};document.querySelectorAll('#k'+CSS.escape(id)+' [data-f]').forEach(e=>f[e.dataset.f]=e.value);
+  try{const d=await api('/customer/'+encodeURIComponent(id),'PUT',f);dirty=false;toast(d.changed?'Save ho gaya':'Koi badlav nahi')}catch(e){}
+}
+function callC(id){dcust=custs.find(c=>c.id===id)||null;tab='p';home()}
+function csvRow(l){const o=[];let c='',q=false;for(const ch of l){if(ch==='"')q=!q;else if((ch===','||ch==='\t'||ch===';')&&!q){o.push(c.trim());c=''}else c+=ch}o.push(c.trim());return o}
+const normPh=v=>{let d=String(v??'').replace(/\D/g,'');if(d.length>10&&d.startsWith('0091'))d=d.slice(4);if(d.length===12&&d.startsWith('91'))d=d.slice(2);if(d.length===11&&d[0]==='0')d=d.slice(1);return/^[6-9]\d{9}$/.test(d)?d:''};
+const EX=[['country',/country|देश/],['state',/^state|राज्य|प्रदेश/],['district',/dist|जिला/],['address',/addr|^add|पता/],['pincode',/^pin|zip|पिन/],['post',/^post|पोस्ट/],['problem',/problem|issue|समस्या/],['product',/product|item/],['amount',/^(amount|price|rate|rs)|राशि|रकम/],['order_status',/order.*status/],['other',/^(other|remark|note)|अन्य/]];
+const firstPh=v=>String(v??'').split(/[,\/;|\n]/).map(normPh).find(Boolean)||'';
+function fromGrid(g){
+  g=g.filter(r=>r&&r.some(c=>String(c??'').trim()));if(!g.length)return[];
+  const w=Math.max(...g.map(r=>r.length));let pi=-1,ni=-1,si=-1;const exi={};
+  const hasH=!g[0].some(c=>firstPh(c));
+  if(hasH){g[0].forEach((h,i)=>{h=String(h??'').toLowerCase();
+    if(pi<0&&/phone|mobile|mob|number|contact|whatsapp|मोबाइल|फोन|नंबर/.test(h)&&!/name|naam/.test(h))pi=i;
+    else if(ni<0&&/name|naam|customer|party|नाम/.test(h))ni=i;
+    else if(si<0&&/staff|assign|agent|employee/.test(h))si=i});
+    g[0].forEach((h,i)=>{if(i===pi||i===ni||i===si)return;h=String(h??'').toLowerCase().trim();for(const [k,re] of EX)if(!(k in exi)&&re.test(h)){exi[k]=i;break}});g=g.slice(1)}
+  if(pi<0){let best=0;for(let i=0;i<w;i++){const n=g.filter(r=>firstPh(r[i])).length;if(n>best){best=n;pi=i}}}
+  if(pi<0)return[];
+  if(ni<0)for(let i=0;i<w;i++)if(i!==pi&&i!==si&&g.some(r=>/[A-Za-z\u0900-\u097F]/.test(r[i]??''))){ni=i;break}
+  return g.map(r=>({name:ni<0?String(r[pi]??'').replace(/[^A-Za-z\u0900-\u097F .]/g,' '):r[ni],phone:r[pi],staff:si<0?'':r[si],extra:Object.fromEntries(Object.entries(exi).map(([k,i])=>[k,r[i]]))}));
+}
+function parseBlocks(t){
+  const L=String(t||'').split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const isP=l=>/^(?:\+?91[\s-]*)?[6-9](?:[\s-]?\d){9}$/.test(l);
+  const pi=L.map((l,i)=>isP(l)?i:-1).filter(i=>i>=0);
+  if(pi.length<3||pi.length*6<L.length)return null;
+  return pi.map((i,k)=>{
+    const end=k+1<pi.length?pi[k+1]-1:L.length;
+    const mid=L.slice(i+1,Math.max(i+1,end));
+    const name=i>0&&!isP(L[i-1])?L[i-1]:'';
+    const ex={};if(mid.length>=2){ex.district=mid[0];ex.state=mid[mid.length-1]}else if(mid.length===1)ex.state=mid[0];
+    return{name,phone:L[i],extra:ex}});
+}
+function parseText(t){
+  t=String(t||'');
+  const vb=parseBlocks(t);if(vb)return vb;
+  let rows=fromGrid(t.split(/\r?\n/).map(csvRow));
+  if(!rows.some(x=>firstPh(x.phone))){rows=[];t.split(/\r?\n/).forEach(l=>{const m=l.match(/(?:\+?91[\s-]*)?[6-9](?:[\s-]?\d){9}/);if(m)rows.push({phone:m[0],name:l.replace(m[0],'').replace(/[^A-Za-z\u0900-\u097F .]/g,' ')})})}
+  return rows;
+}
+function parseVcf(t){return t.split(/BEGIN:VCARD/i).slice(1).map(c=>({name:(c.match(/^FN[^:]*:(.*)$/mi)||[])[1]||'',phone:(c.match(/^[^\n]*TEL[^:]*:(.*)$/mi)||[])[1]||''}))}
+function loadXLSX(){return window.XLSX?Promise.resolve():new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';e.onload=ok;e.onerror=()=>no('Excel reader ke liye internet chahiye');document.head.appendChild(e)})}
+async function parseFile(f){
+  const n=f.name.toLowerCase();
+  if(/\.(xlsx|xls|xlsm|xlsb|ods)$/.test(n)){await loadXLSX();const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+    return wb.SheetNames.flatMap(k=>fromGrid(XLSX.utils.sheet_to_json(wb.Sheets[k],{header:1,raw:false,defval:''})))}
+  const t=await f.text();
+  if(/\.json$/.test(n)){let j=JSON.parse(t);if(!Array.isArray(j))j=Object.values(j).find(Array.isArray)||[j];
+    if(Array.isArray(j[0]))return fromGrid(j);const ks=[...new Set(j.flatMap(o=>Object.keys(o)))];return fromGrid([ks,...j.map(o=>ks.map(k=>o[k]))])}
+  if(/\.(vcf|vcard)$/.test(n)||/BEGIN:VCARD/i.test(t.slice(0,200)))return parseVcf(t);
+  return parseText(t);
+}
+let PEND=[];
+async function upFile(el){
+  const f=el.files[0];if(!f)return;$('#up').textContent='File padh rahe hain...';
+  try{stage(await parseFile(f))}catch(e){$('#up').textContent='';toast(typeof e==='string'?e:'Is file se data nahi nikla. Excel/CSV/VCF mein save karke try karein')}
+  el.value='';
+}
+function stage(rows){
+  const seen=new Set(custs.map(c=>String(c.phone||'').replace(/\D/g,'').slice(-10)));let dup=0,bad=0;PEND=[];
+  for(const x of rows){
+    const p=firstPh(x.phone);if(!p){bad++;continue}
+    if(seen.has(p)){dup++;continue}seen.add(p);
+    let nm=String(x.name??'').replace(/\s+/g,' ').trim();
+    if(nm&&(nm===nm.toUpperCase()||nm===nm.toLowerCase()))nm=nm.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
+    PEND.push({...(x.extra||{}),name:nm||p,phone:p,assigned_to:String(x.staff??'').trim()});
+  }
+  $('#up').innerHTML=PEND.length?`<b>${PEND.length} sahi</b> | ${dup} duplicate | ${bad} galat/khali number (skip)<br>${PEND.slice(0,3).map(p=>esc(p.name)+' '+p.phone).join('<br>')}<div class="row"><button onclick="doUp()">${PEND.length} customers save karein</button><button class="g" onclick="PEND=[];$('#up').innerHTML=''">Cancel</button></div>`:'Koi sahi 10 digit number nahi mila ('+dup+' duplicate, '+bad+' galat)';
+}
+let UPLOADING=false;
+async function doUp(){
+  if(UPLOADING)return;
+  UPLOADING=true;quiet=true;
+  let ok=0,bad=0,err='';const L=PEND;PEND=[];const B=50;
+  for(let i=0;i<L.length;i+=B){
+    const part=L.slice(i,i+B);let done=false;
+    for(let t=0;t<3&&!done;t++){
+      $('#up').textContent='Save ho raha hai: '+Math.min(i+B,L.length)+' / '+L.length+(t?' (dobara koshish '+t+')':'');
+      try{const r=await api('/customers/bulk','POST',{rows:part});ok+=r.added;done=true}
+      catch(e){err=typeof e==='string'?e:(e&&e.message)||'Network error';await new Promise(r=>setTimeout(r,2500))}
+    }
+    if(!done)bad+=part.length;
+  }
+  quiet=false;UPLOADING=false;
+  $('#up').innerHTML=bad?`<b>${ok} save hue, ${bad} fail.</b><br>Error: ${esc(err)}<br>Wahi file dobara upload karein, jo save ho chuke woh duplicate ginenge.`:'';
+  toast(ok+' save hue, '+bad+' fail');
+  if(!bad)home();
+}
+async function addCust(){
+  const d={name:$('#an').value,phone:$('#ap').value,assigned_to:$('#aa').value,order_status:$('#a_order_status').value};
+  CF.forEach(([k])=>d[k]=$('#a_'+k).value);
+  try{const r=await api('/customers','POST',d);toast('Add ho gaya. Order ID: '+r.order_id);home()}catch(e){}
+}
+const PL=[['name','Naam'],...CF.filter(([k])=>k!=='amount'&&k!=='other'),['amount','Amount (Rs)'],['other','Other'],['order_status','Order status'],['status','Status'],['notes','Notes'],['followup','Follow-up']];
+const permBoxes=(sid,list)=>PL.map(([k,l])=>`<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" class="pm" data-s="${esc(sid)}" value="${k}" ${list.includes(k)?'checked':''} style="width:auto;margin:0"> ${l}</label>`).join('');
+function permCard(){
+  return `<div class="c"><b>Default permission</b><div class="mu">Jin staff ke liye alag permission set nahi hai, unke liye ye lagu hoti hai. Har staff ki alag permission uske card ke "Permission" button se. Phone number aur staff assign staff kabhi nahi badal sakta.</div>${permBoxes('',PALL.default)}<button onclick="savePerm('')">Default save karein</button></div>`;
+}
+function staffPanel(s){
+  if(s.role==='admin')return'';
+  const own=PALL.staff[s.id];
+  return `<div id="pp_${esc(s.id)}" style="display:${OPENP===s.id?'block':'none'}"><div class="mu" style="margin-top:8px"><b>${esc(s.name)}</b> order mein kya badal sakta hai (${own?'alag permission':'default permission'}):</div>${permBoxes(s.id,own||PALL.default)}<div class="row"><button onclick="savePerm('${esc(s.id)}')">Permission save</button>${own?`<button class="g" onclick="resetPerm('${esc(s.id)}')">Default par wapas</button>`:''}</div></div>`;
+}
+function togP(id){OPENP=OPENP===id?'':id;const e=document.getElementById('pp_'+id);if(e)e.style.display=OPENP===id?'block':'none'}
+async function savePerm(sid){
+  const f=[...document.querySelectorAll('.pm')].filter(e=>e.dataset.s===sid&&e.checked).map(e=>e.value);
+  try{const r=await api('/permissions','POST',sid?{staff_id:sid,fields:f}:{fields:f});
+    if(sid)PALL.staff[sid]=r.fields;else PALL.default=r.fields;
+    dirty=false;toast('Permission save ho gayi');drawStaff()}catch(e){}
+}
+async function resetPerm(sid){
+  try{await api('/permissions','POST',{staff_id:sid,reset:true});delete PALL.staff[sid];dirty=false;toast('Default permission par wapas');drawStaff()}catch(e){}
+}
+function drawStaff(){
+  $('#list').innerHTML=`<div id="cred"></div>${permCard()}<div class="c"><b>Naya staff</b><input id="sn" placeholder="Staff ka naam"><input id="sp" placeholder="Staff ka mobile number (10 digit)" inputmode="tel"><button onclick="addStaff()">ID aur Password banayein</button></div>`+
+  staff.map(s=>`<div class="c"><div class="row"><div><b>${esc(s.name)}</b><div class="mu">${esc(s.id)} | ${esc(s.phone)} | ${esc(s.role)} | ${esc(s.status)}${s.role==='admin'?'':' | '+(PALL.staff[s.id]?'alag permission':'default permission')}</div></div>
+  ${s.id===S.id||s.role==='admin'?'':s.status==='blocked'?`<button onclick="setSt('${esc(s.id)}','active')">Unblock</button>`:`<button class="r" onclick="setSt('${esc(s.id)}','blocked')">Block</button>`}${s.status==='pending'?`<button onclick="setSt('${esc(s.id)}','active')">Approve</button>`:''}${s.role==='admin'?'':`<button class="g" onclick="togP('${esc(s.id)}')">Permission</button>`}<button class="g" onclick="chPhone('${esc(s.id)}')">Phone badlein</button><button class="g" onclick="resetPw('${esc(s.id)}','${esc(s.phone)}','${esc(s.name)}',false)">Naya Password</button>${s.id===S.id?'':`<button class="g" onclick="resetPw('${esc(s.id)}','${esc(s.phone)}','${esc(s.name)}',true)">Naya ID + Password</button>`}</div>${staffPanel(s)}</div>`).join('');
+}
+async function chPhone(id){
+  const v=prompt('Naya mobile number (10 digit)');if(v===null)return;
+  const p=normPh(v);if(!p)return toast('Sahi 10 digit number daalein');
+  try{await api('/staff/'+encodeURIComponent(id)+'/phone','POST',{phone:p});toast('Number badal gaya');staff=await api('/staff');drawStaff()}catch(e){}
+}
+async function setSt(id,status){try{await api('/staff/'+encodeURIComponent(id)+'/status','POST',{status});toast('Ho gaya');home()}catch(e){}}
+function showCred(d,name,phone){
+  const p=String(phone).replace(/\D/g,'').slice(-10);
+  const msg=`Namaste ${name}, JAJALI Business app ka login:\nApp: ${location.href.split('#')[0]}\nUser ID: ${d.id}\nPassword: ${d.password}`;
+  $('#cred').innerHTML=`<div class="c"><b>${esc(name)} ka login</b><div>User ID: <b>${esc(d.id)}</b></div><div>Password: <b>${esc(d.password)}</b></div><div class="mu">Ye password dobara nahi dikhega. Abhi staff ko bhej dein.</div><a href="https://wa.me/91${p}?text=${encodeURIComponent(msg)}" target="_blank"><button>WhatsApp par bhejein</button></a></div>`;
+  window.scrollTo(0,0);
+}
+async function addStaff(){
+  const name=$('#sn').value.trim(),phone=$('#sp').value;
+  try{const d=await api('/staff','POST',{name,phone,role:$('#sr').value});
+    staff=await api('/staff');drawStaff();showCred(d,name,phone)}catch(e){}
+}
+async function resetPw(id,phone,name,changeId){
+  if(!confirm(name+(changeId?' ka naya ID aur password banayein?':' ka naya password banayein?')+' Purana login band ho jayega.'))return;
+  try{const d=await api('/staff/'+encodeURIComponent(id)+'/password','POST',{changeId});
+    staff=await api('/staff');drawStaff();showCred(d,name,phone)}catch(e){}
+}
+function fq(v){v=v.toLowerCase();document.querySelectorAll('[data-q]').forEach(e=>e.style.display=e.dataset.q.includes(v)?'':'none')}
+let dial='',lt,dcust=null;
+// SIM chunna browser se guaranteed nahi hai: Android intent se koshish, na chale to normal dialer khulta hai
+function dialTel(tel){
+  // APK: seedhe call. Website: phone ka dialer khulta hai (browser seedhe call nahi lagane deta)
+  if(window.Native){try{Native.dial(String(tel),S.sim==='1'?1:0)}catch(e){toast('Call nahi lag payi')}return}
+  const n=String(tel||'').replace(/[^\d+*#]/g,'');
+  if(!n)return toast('Number nahi mila');
+  location.href='tel:'+n;
+}
+const simN=i=>{try{return JSON.parse(Native.sims())[i]||'SIM '+(i+1)}catch(e){return 'SIM '+(i+1)}};
+function simBox(){return window.Native?`<div class="mu" style="margin-top:8px">Call kaun si SIM se?</div><select onchange="S.sim=this.value;save()"><option value="0" ${S.sim!=='1'?'selected':''}>${esc(simN(0))}</option><option value="1" ${S.sim==='1'?'selected':''}>${esc(simN(1))}</option></select><button class="g" style="margin-top:8px" onclick="Native.enableCallerId()">Caller ID + Spam block ON karein</button><button class="g" style="margin-top:8px" onclick="if(Native.enableOverlay())toast('Popup permission pehle se ON hai')">Caller ID Popup permission</button>`:'<div class="mu" style="margin-top:8px">Website par Call se phone ka dialer khulega. Seedhe calling, incoming Caller ID, spam auto-block aur call log sirf Android app mein chalte hain</div>'}
+function drawPhone(){
+  const adm=S.role==='admin';
+  if(dcust){
+    const c=dcust;
+    $('#list').innerHTML=`<div class="c"><h3>${esc(c.name||c.id)}</h3><div class="mu">ID: ${esc(c.id)}${adm?' | '+esc(c.phone):''}</div>
+    <div class="mu">Status: ${esc(c.status||'-')}</div>
+    ${c.followup?`<div class="mu">Follow-up: ${esc(c.followup)}</div>`:''}
+    ${c.notes?`<div class="mu" style="white-space:pre-wrap">Notes: ${esc(c.notes)}</div>`:''}
+    ${simBox()}
+    <div id="nt"></div>
+    <div class="row"><button class="g" onclick="dcust=null;home()">Wapas</button><button onclick="dCall()">&#128222; Call</button></div></div>`;
+    return;
+  }
+  $('#list').innerHTML=(adm?padHtml():'')+`<div class="c"><b>Customer chunein</b><div class="mu">Call sirf app ke customer data par hoti hai</div>${simBox()}<input placeholder="Search (naam / ID / order${adm?' / number':''})" oninput="fq(this.value)"></div>`+(custs.map(c=>`<div class="c" data-q="${esc((c.name+' '+c.id+' '+c.order_id+' '+(adm?c.phone:'')).toLowerCase())}"><div class="row"><div><b>${esc(c.name||c.id)}</b><div class="mu">Order: ${esc(c.order_id)} | ID: ${esc(c.id)}${c.status?' | '+esc(c.status):''}</div></div><button onclick="callC('${esc(c.id)}')">&#128222; Call</button></div></div>`).join('')||'<div class="mu">Koi customer nahi</div>');
+  if(adm){dmatch();devLog()}
+}
+// call khatam hone par Android yahan bulata hai
+window.onCallEnd=function(num,dur){
+  try{api('/call/result','POST',{duration:dur}).catch(function(){})}catch(e){}
+  if(tab!=='p'||!$('#nt'))return;
+  const canN=S.role==='admin'||PERM.includes('notes')||PERM.includes('status');
+  if(!canN){$('#nt').innerHTML=`<div class="c" style="text-align:left"><b>Call khatam: ${esc(dcust?(dcust.name||dcust.id):'Customer')} (${dur}s)</b></div>`;return}
+  $('#nt').innerHTML=`<div class="c" style="text-align:left"><b>Call khatam: ${esc(S.role==='admin'?num:(dcust?(dcust.name||dcust.id):'Customer'))} (${dur}s)</b><select id="ns"><option>Interested</option><option>Not Interested</option><option>Follow-up</option><option>Closed</option></select><textarea id="nn" rows="2" placeholder="Call notes"></textarea><button onclick="saveNote('${esc(num)}')">Notes save</button></div>`;
+};
+async function saveNote(num){
+  try{const d=(S.role!=='admin'&&dcust)?{customer:dcust}:await api('/lookup?number='+encodeURIComponent(num));
+    if(!d.customer)return toast('Customer nahi mila, pehle Save karein');
+    const old=d.customer.notes?d.customer.notes+'\n':'';
+    await api('/customer/'+encodeURIComponent(d.customer.id),'PUT',{status:$('#ns').value,notes:old+$('#nn').value});
+    $('#nt').innerHTML='';toast('Save ho gaya')}catch(e){}}
+async function dCall(){
+  if(!dcust)return toast('Pehle customer chunein');
+  try{const d=await api('/call','POST',{customer_id:dcust.id});dialTel(d.tel)}catch(e){}
+}
+function drawHist(l){
+  const adm=S.role==='admin';
+  $('#list').innerHTML=l.map(x=>`<div class="c"><b>${esc(x.customer_name)}</b><div class="mu">${esc(new Date(x.time).toLocaleString('en-IN'))} | ${esc(x.direction)} | ${esc(x.status)}${x.duration?' | '+esc(x.duration)+'s':''}${adm?' | '+esc(x.staff_id):''}</div></div>`).join('')||'<div class="mu">Abhi koi call nahi</div>';
+}
+function drawLookup(){
+  $('#list').innerHTML=`<div class="c"><b>Number se pehchaan</b><input id="ln" inputmode="tel" placeholder="Number daalein"><button onclick="lookup()">Search</button><div id="lr" class="mu"></div></div>
+  <div class="c"><b>Spam / Blocked numbers</b><input id="bn" inputmode="tel" placeholder="Number"><input id="br" placeholder="Reason (spam, galat call...)"><button onclick="addBlock()">Add</button></div><div id="bl"></div>`;
+  loadBlocked();
+}
+async function lookup(){
+  try{const d=await api('/lookup?number='+encodeURIComponent($('#ln').value));
+    $('#lr').innerHTML=(d.customer?`<b>${esc(d.customer.name)}</b> | ${esc(d.customer.status)} | Staff: ${esc(d.customer.assigned_to)}<br>${esc(d.customer.notes)}`:'Customer list mein nahi hai')+(d.spam?`<br><b style="color:var(--rd)">SPAM: ${esc(d.spam.reason)}</b>`:'')}catch(e){}
+}
+async function loadBlocked(){
+  try{const l=await api('/blocked');$('#bl').innerHTML=l.map(b=>`<div class="c"><div class="row"><div><b>${esc(b.number)}</b><div class="mu">${esc(b.reason)}</div></div><button class="g" onclick="unBlock('${esc(b.id)}')">Hatayein</button></div></div>`).join('')}catch(e){}
+}
+async function addBlock(){try{await api('/blocked','POST',{number:$('#bn').value,reason:$('#br').value});toast('Add ho gaya');drawLookup()}catch(e){}}
+async function unBlock(id){try{await api('/blocked/'+encodeURIComponent(id)+'/remove','POST',{});loadBlocked()}catch(e){}}
+// Admin ke badlav sabhi devices par: har 60 sec, app khulne par, aur ↻ dabane par data naya ho jata hai
+async function refresh(m){
+  if(!S.token||UPLOADING||['p','l'].includes(tab))return;
+  quiet=!m;
+  try{const y=scrollY,q=document.querySelector('#list>input')?.value||'';
+    if(tab==='s'&&S.role==='admin'){staff=await api('/staff');PALL=await api('/permissions/all');drawStaff()}
+    else if(tab==='h'){drawHist(await api('/history'))}
+    else if(tab==='c'){await loadCusts();drawCusts();const i=document.querySelector('#list>input');if(i&&q){i.value=q;fq(q)}}
+    dirty=false;scrollTo(0,y);if(m)toast('Naya data aa gaya')}catch(e){}
+  quiet=false;
+}
+addEventListener('input',e=>{if((e.target.dataset&&e.target.dataset.f)||(e.target.classList&&e.target.classList.contains('pm')))dirty=true});
+setInterval(()=>{const a=document.activeElement;if(document.hidden||dirty||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))return;refresh()},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dirty)refresh()});
+function route(){
+  const ok=S.token&&(isAdm()?S.role==='admin':S.role!=='admin');
+  ok?home():login();
+}
+addEventListener('hashchange',route);
+route();
+</script>
+</body>
+</html>
